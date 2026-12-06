@@ -1,6 +1,7 @@
 package com.davemuirhead.metered_llm_gateway.completion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -174,6 +175,81 @@ public class UsageEventQueueTests {
                     assertThat(e.identifier()).isEqualTo(requestId + ":input");
                     assertThat(e.attempts()).isEqualTo(1); // 0 after release, +1 for this claim
                 });
+    }
+
+    /**
+     * The worker's real use: an AuthFailure part-way through a batch releases only
+     * the
+     * events after it. The events before it must keep their leases.
+     */
+    @Test
+    void releaseBatchReleasesOnlyTheGivenEvents() {
+        Instant now = Instant.now();
+        completedRequestAt(now.minusSeconds(60));
+        completedRequestAt(now);
+
+        List<UsageEvent> batch = queue.claim(10, Duration.ofMinutes(2));
+        assertThat(batch).hasSize(4);
+        List<UsageEvent> kept = batch.subList(0, 2);
+        List<UsageEvent> released = batch.subList(2, 4);
+
+        queue.releaseBatch(released, "401: Invalid API key");
+
+        // Released: back in the queue at once, with the claim's attempt refunded
+        assertThat(released).allSatisfy(e -> {
+            EventRow row = rowOf(e.identifier());
+            assertThat(row.state()).isEqualTo("PENDING");
+            assertThat(row.attempts()).isZero();
+            assertThat(row.claimToken()).isNull();
+            assertThat(row.lastError()).isEqualTo("401: Invalid API key");
+        });
+
+        // Not released: still leased under the same token, untouched
+        assertThat(kept).allSatisfy(e -> {
+            EventRow row = rowOf(e.identifier());
+            assertThat(row.attempts()).isEqualTo(1);
+            assertThat(row.claimToken()).isEqualTo(e.claimToken());
+            assertThat(row.lastError()).isNull();
+        });
+
+        // Only the released events can be claimed again
+        assertThat(queue.claim(10, Duration.ofMinutes(2)))
+                .extracting(UsageEvent::identifier)
+                .containsExactlyInAnyOrderElementsOf(released.stream().map(UsageEvent::identifier).toList());
+    }
+
+    /**
+     * A worker whose lease expired must not release events another worker has since
+     * claimed:
+     * the old claim tokens no longer match, like an expired SQS receipt handle.
+     */
+    @Test
+    void releaseBatchSkipsEventsReclaimedByAnotherWorker() {
+        completedRequestAt(Instant.now());
+
+        List<UsageEvent> stale = queue.claim(10, Duration.ofMinutes(2));
+        expireAllLeases();
+        List<UsageEvent> current = queue.claim(10, Duration.ofMinutes(2));
+
+        queue.releaseBatch(stale, "late release");
+
+        assertThat(current).allSatisfy(e -> {
+            EventRow row = rowOf(e.identifier());
+            assertThat(row.attempts()).isEqualTo(2); // not refunded
+            assertThat(row.claimToken()).isEqualTo(e.claimToken());
+            assertThat(row.lastError()).isNull();
+        });
+    }
+
+    /** An AuthFailure on the last event of a batch leaves nothing to release. */
+    @Test
+    void releaseBatchWithNoEventsDoesNothing() {
+        completedRequestAt(Instant.now());
+        List<UsageEvent> batch = queue.claim(10, Duration.ofMinutes(2));
+
+        assertThatNoException().isThrownBy(() -> queue.releaseBatch(List.of(), "nothing to release"));
+
+        assertThat(batch).allSatisfy(e -> assertThat(rowOf(e.identifier()).claimToken()).isEqualTo(e.claimToken()));
     }
 
     /** Simulates every lease (and backoff) running out. */

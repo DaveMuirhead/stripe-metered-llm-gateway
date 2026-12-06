@@ -3,6 +3,7 @@ package com.davemuirhead.metered_llm_gateway.completion;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -115,6 +116,20 @@ public class UsageEventQueue {
                 """)
                 .param("identifier", event.identifier())
                 .param("claimToken", event.claimToken())
+                .param("error", error)
+                .update();
+    }
+
+    public void releaseBatch(List<UsageEvent> events, String error) {
+        if (events.isEmpty())
+            return;
+        List<UUID> claimTokens = events.stream().map(UsageEvent::claimToken).toList();
+        jdbc.sql("""
+                UPDATE usage_events
+                SET last_error = :error, attempts = attempts - 1, next_attempt_at = now(), claim_token = NULL
+                WHERE claim_token IN (:claimTokens)
+                """)
+                .param("claimTokens", claimTokens)
                 .param("error", error)
                 .update();
     }
