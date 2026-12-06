@@ -37,10 +37,7 @@ import com.davemuirhead.metered_llm_gateway.tenant.ApiKeyAuthenticator;
  * ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.</li>
  * </ul>
  */
-@SpringBootTest(properties = {
-        "stripe.api-key=sk_test_dummy",
-        "mock-llm.latency=0ms"
-})
+@SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 public class CompletionControllerTests {

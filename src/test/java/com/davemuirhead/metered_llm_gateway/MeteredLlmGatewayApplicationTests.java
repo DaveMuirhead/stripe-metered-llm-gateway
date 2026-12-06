@@ -4,8 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
-// Dummy key: StripeProperties requires one, and no test here calls Stripe
-@SpringBootTest(properties = "stripe.api-key=sk_test_dummy")
+@SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class MeteredLlmGatewayApplicationTests {
 

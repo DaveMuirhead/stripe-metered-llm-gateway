@@ -17,10 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.davemuirhead.metered_llm_gateway.TestcontainersConfiguration;
 
-@SpringBootTest(properties = {
-        "stripe.api-key=sk_test_dummy",
-        "mock-llm.latency=0ms"
-})
+@SpringBootTest
 @Import(TestcontainersConfiguration.class)
 public class UsageEventQueueTests {
 
