@@ -18,6 +18,10 @@ mock-llm:
 stale-requests:
   threshold: 5m
   interval: 1m
+usage-delivery:
+  batch-size: 50
+  lease: 5m
+  interval: 1m
 ---
 spring:
   config:
@@ -26,4 +30,6 @@ spring:
   main:
     web-application-type: none
 stale-requests:
+  enabled: false
+usage-delivery:
   enabled: false
